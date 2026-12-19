@@ -1,0 +1,45 @@
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Icône
+        run: brew install xcodegen && sips -s format png -z 1024 1024 Resources/icon.png --out Sources/Assets.xcassets/AppIcon.appiconset/icon.png
+      - run: xcodegen generate
+      - name: Compilation (sans signature, SideStore re-signe)
+        run: |
+          set -o pipefail
+          xcodebuild -project FormeScan.xcodeproj -scheme FormeScan -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO MARKETING_VERSION=1.0.${{ github.run_number }} CURRENT_PROJECT_VERSION=${{ github.run_number }} build 2>&1 | tee build.log | xcpretty || { grep -E 'error:|❌' build.log | sort -u | head -80; exit 1; }
+          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/FormeScan.app Payload/
+          zip -qry FormeScan.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: FormeScan, path: FormeScan.ipa }
+      - name: Publication (release « latest »)
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          BASE=https://github.com/${{ github.repository }}/releases/download/latest
+          cp Sources/Assets.xcassets/AppIcon.appiconset/icon.png icon.png
+          jq -n --arg v "1.0.${{ github.run_number }}" --arg b "${{ github.run_number }}" --arg base "$BASE" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson size "$(stat -f%z FormeScan.ipa)" \
+            --arg msg "$(git log -1 --format=%s)" '{
+              name: "Forme Scan", identifier: "one.lamas.source.formescan", iconURL: "\($base)/icon.png",
+              apps: [{ name: "Forme Scan", bundleIdentifier: "one.lamas.formescan", developerName: "Lamas",
+                localizedDescription: "Scan 3D d’objets (LiDAR + Object Capture) envoyé directement dans Forme.", iconURL: "\($base)/icon.png", tintColor: "4da3ff",
+                versions: [{ version: $v, buildVersion: $b, date: $date, size: $size,
+                  downloadURL: "https://github.com/${{ github.repository }}/releases/download/b${{ github.run_number }}/FormeScan.ipa", localizedDescription: $msg, minOSVersion: "17.0" }],
+                appPermissions: { entitlements: [], privacy: { NSCameraUsageDescription: "Forme Scan utilise l’appareil photo et le LiDAR pour scanner des objets en 3D." } } }],
+              news: [] }' > source.json
+          # IPA dans une release propre au build : une source en retard pointe encore sur un IPA cohérent
+          gh release create b${{ github.run_number }} FormeScan.ipa -t "Forme Scan build ${{ github.run_number }}" -n "Build ${{ github.sha }}" --latest=false
+          gh release list --limit 50 --json tagName -q '.[].tagName' | grep -E '^b[0-9]+$' | sort -t b -k2 -n -r | tail -n +6 | xargs -r -I{} gh release delete {} -y --cleanup-tag
+          gh release delete latest -y --cleanup-tag || true
+          gh release create latest FormeScan.ipa source.json icon.png -t "Forme Scan ${{ github.run_number }}" -n "Build ${{ github.sha }}"
