@@ -38,10 +38,14 @@ final class Store {
         let ids = (try? FileManager.default.contentsOfDirectory(atPath: Self.racine.path)) ?? []
         scans = ids.compactMap { id in
             guard let d = try? Data(contentsOf: Self.dossier(id).appendingPathComponent("infos.json")) else { return nil }
-            var s = try? JSONDecoder().decode(ScanLocal.self, from: d)
+            guard var s = try? JSONDecoder().decode(ScanLocal.self, from: d) else { return nil }
             // un traitement interrompu (appli tuée) ne reprend pas tout seul
-            if s?.etat == .reconstruction || s?.etat == .envoi { s?.etat = FileManager.default.fileExists(atPath: Self.modele(id).path) ? .pret : .erreur; s?.erreur = s?.etat == .erreur ? "Traitement interrompu" : nil }
-            if s?.etat == .capture { s?.etat = .erreur; s?.erreur = "Capture interrompue" }
+            if s.etat == .reconstruction || s.etat == .envoi {
+                let modele = FileManager.default.fileExists(atPath: Self.modele(id).path)
+                s.etat = modele ? .pret : .erreur
+                s.erreur = modele ? nil : "Traitement interrompu"
+            }
+            if s.etat == .capture { s.etat = .erreur; s.erreur = "Capture interrompue" }
             return s
         }.sorted { $0.cree > $1.cree }
     }
