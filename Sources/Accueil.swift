@@ -9,6 +9,7 @@ struct Accueil: View {
     @State private var reglages = false
     @State private var importer = false
     @State private var apercu: URL?
+    @State private var direct = false
 
     var body: some View {
         NavigationStack {
@@ -23,7 +24,7 @@ struct Accueil: View {
                     ForEach(store.scans) { s in ligne(s) }
                         .onDelete { i in i.map { store.scans[$0] }.forEach(store.supprimer) }
                 } header: { if !store.scans.isEmpty { Text("Scans") } } footer: {
-                    if store.scans.isEmpty { Text("Pose l'objet sur une surface dégagée et bien éclairée, puis touche « Scanner ». Le modèle est envoyé dans Forme › Scans.") }
+                    if store.scans.isEmpty { Text("« Scan en direct » : maillage LiDAR plus grossier, affiché en 3D en temps réel sur Forme (pièces, meubles, gros volumes).\n\nPose l'objet sur une surface dégagée et bien éclairée, puis touche « Scanner ». Le modèle est envoyé dans Forme › Scans.") }
                 }
             }
             .navigationTitle("Forme Scan")
@@ -32,12 +33,20 @@ struct Accueil: View {
                 ToolbarItem(placement: .topBarTrailing) { Button { importer = true } label: { Ico("file-up") } }
             }
             .safeAreaInset(edge: .bottom) {
-                Button { capture = Capture(scan: store.nouveau()) } label: {
-                    Label { Text("Scanner un objet") } icon: { Ico("scan-line", 20) }.font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
-                }
-                .buttonStyle(.borderedProminent).controlSize(.large).padding()
-                .disabled(!ObjectCaptureSession.isSupported)
+                VStack(spacing: 8) {
+                    Button { capture = Capture(scan: store.nouveau()) } label: {
+                        Label { Text("Scanner un objet") } icon: { Ico("scan-line", 20) }.font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8)
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .disabled(!ObjectCaptureSession.isSupported)
+                    Button { direct = true } label: {
+                        Label { Text("Scan en direct dans Forme") } icon: { Ico("radio", 18) }.frame(maxWidth: .infinity).padding(.vertical, 4)
+                    }
+                    .buttonStyle(.bordered).controlSize(.large)
+                    .disabled(!store.configure)
+                }.padding()
             }
+            .fullScreenCover(isPresented: $direct) { VueDirect(store: store) }
             .fullScreenCover(item: $capture) { c in VueCapture(capture: c).environment(store) }
             .sheet(isPresented: $reglages) { Reglages().environment(store) }
             .sheet(item: $apercu) { u in Apercu(url: u).ignoresSafeArea() }
@@ -57,7 +66,7 @@ struct Accueil: View {
             }
             Spacer()
             if s.etat == .envoi { ProgressView() }
-            if s.etat == .pret || s.etat == .envoye {
+            if (s.etat == .pret || s.etat == .envoye), FileManager.default.fileExists(atPath: Store.modele(s.id).path) {
                 Button { apercu = Store.modele(s.id) } label: { Ico("eye") }.buttonStyle(.borderless)
             }
             if s.etat == .pret, store.configure {

@@ -137,6 +137,22 @@ final class Store {
         maj(s)
     }
 
+    /// Requête JSON vers Forme avec le jeton de l'appli (corps JSON ou binaire).
+    @discardableResult
+    func requete(_ chemin: String, methode: String, json: [String: Any]? = nil, corps: Data? = nil) async throws -> [String: Any] {
+        var r = URLRequest(url: try base().appendingPathComponent(chemin))
+        r.httpMethod = methode
+        r.timeoutInterval = 60
+        r.setValue("Bearer \(jeton)", forHTTPHeaderField: "Authorization")
+        if let json { r.httpBody = try JSONSerialization.data(withJSONObject: json); r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        if let corps { r.httpBody = corps; r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type") }
+        let (data, rep) = try await URLSession.shared.data(for: r)
+        let code = (rep as? HTTPURLResponse)?.statusCode ?? 0
+        let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard code == 200 else { throw NSError(domain: "Forme", code: code, userInfo: [NSLocalizedDescriptionKey: (obj["error"] as? String) ?? "erreur \(code)"]) }
+        return obj
+    }
+
     func lienForme(_ s: ScanLocal) -> URL? {
         guard let id = s.idForme, let b = try? base() else { return nil }
         return URL(string: "#scan/\(id)", relativeTo: b)
