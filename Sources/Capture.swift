@@ -19,16 +19,26 @@ final class Capture {
         conf.isOverCaptureEnabled = true
         s.start(imagesDirectory: Store.dossier(scan.id).appendingPathComponent("Images"), configuration: conf)
         session = s
+        etat = s.state
         Task { for await e in s.stateUpdates { self.etat = e } }
         Task { for await f in s.feedbackUpdates { self.retours = f } }
+        // filet : l'état peut changer avant l'abonnement (bloqué sur « initializing ») ; on relit aussi la session
+        Task {
+            while let cur = self.session, !annule {
+                if self.cle(cur.state) != self.cle { self.etat = cur.state }
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+        }
     }
+    var annule = false
 
     /// Clé comparable de l'état (CaptureState porte une erreur, non Equatable).
-    var cle: String {
+    var cle: String { cle(etat) }
+    func cle(_ etat: ObjectCaptureSession.CaptureState) -> String {
         switch etat { case .initializing: "init"; case .ready: "ready"; case .detecting: "detect"; case .capturing: "capture"; case .finishing: "finish"; case .completed: "done"; case .failed: "failed"; @unknown default: "autre" }
     }
 
-    func arreter() { session?.cancel(); session = nil }
+    func arreter() { annule = true; session?.cancel(); session = nil }
 }
 
 struct VueCapture: View {
@@ -59,7 +69,7 @@ struct VueCapture: View {
         .onChange(of: capture.session?.userCompletedScanPass ?? false) { _, fini in if fini { capture.tours += 1 } }
         .onChange(of: capture.cle) { _, _ in
             if case .completed = capture.etat { reconstruire() }
-            if case .failed(let err) = capture.etat { var s = capture.scan; s.etat = .erreur; s.erreur = err.localizedDescription; store.maj(s); fermer() }
+            if case .failed(let err) = capture.etat, !capture.annule { var s = capture.scan; s.etat = .erreur; s.erreur = err.localizedDescription; store.maj(s); fermer() }
         }
         .fullScreenCover(isPresented: $reconstruction) { VueReconstruction(scan: capture.scan) { fermer() } }
         .statusBarHidden()
