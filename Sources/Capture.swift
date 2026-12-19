@@ -23,6 +23,11 @@ final class Capture {
         Task { for await f in s.feedbackUpdates { self.retours = f } }
     }
 
+    /// Clé comparable de l'état (CaptureState porte une erreur, non Equatable).
+    var cle: String {
+        switch etat { case .initializing: "init"; case .ready: "ready"; case .detecting: "detect"; case .capturing: "capture"; case .finishing: "finish"; case .completed: "done"; case .failed: "failed"; @unknown default: "autre" }
+    }
+
     func arreter() { session?.cancel(); session = nil }
 }
 
@@ -52,9 +57,9 @@ struct VueCapture: View {
         }
         .onAppear { capture.demarrer() }
         .onChange(of: capture.session?.userCompletedScanPass ?? false) { _, fini in if fini { capture.tours += 1 } }
-        .onChange(of: capture.etat) { _, e in
-            if case .completed = e { reconstruire() }
-            if case .failed(let err) = e { var s = capture.scan; s.etat = .erreur; s.erreur = err.localizedDescription; store.maj(s); fermer() }
+        .onChange(of: capture.cle) { _, _ in
+            if case .completed = capture.etat { reconstruire() }
+            if case .failed(let err) = capture.etat { var s = capture.scan; s.etat = .erreur; s.erreur = err.localizedDescription; store.maj(s); fermer() }
         }
         .fullScreenCover(isPresented: $reconstruction) { VueReconstruction(scan: capture.scan) { fermer() } }
         .statusBarHidden()
